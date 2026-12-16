@@ -554,12 +554,22 @@ impl Frame for EtnaFrame<'_, '_> {
     }
 
     fn wait(&mut self, sync: &SyncPoint) -> Result<(), EtnaError> {
-        sync.wait().map_err(|_| EtnaError::Interrupted)
+        wait(sync)
     }
 
     fn finish(mut self) -> Result<SyncPoint, EtnaError> {
         self.submit()
     }
+}
+
+/// Our own jobs need no wait: the kernel's implicit sync orders later jobs after the buffers
+/// they wrote. Other fences are waited for here, as an in-fence would turn implicit sync off for
+/// the whole submit (libdrm pairs `ETNA_SUBMIT_FENCE_FD_IN` with `ETNA_SUBMIT_NO_IMPLICIT`).
+fn wait(sync: &SyncPoint) -> Result<(), EtnaError> {
+    if sync.get::<SyncFileFence>().is_some() {
+        return Ok(());
+    }
+    sync.wait().map_err(|_| EtnaError::Interrupted)
 }
 
 impl Drop for EtnaFrame<'_, '_> {
@@ -748,7 +758,7 @@ impl Renderer for EtnaRenderer {
     }
 
     fn wait(&mut self, sync: &SyncPoint) -> Result<(), EtnaError> {
-        sync.wait().map_err(|_| EtnaError::Interrupted)
+        wait(sync)
     }
 
     fn cleanup_texture_cache(&mut self) -> Result<(), EtnaError> {
